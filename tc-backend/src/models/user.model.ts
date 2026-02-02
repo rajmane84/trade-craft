@@ -20,8 +20,8 @@ const userSchema = new mongoose.Schema(
     passwordHash: {
       type: String,
       required: true,
-      select: false, // never return by default
-      minlength: 60, // bcrypt hashes are usually 60 chars
+      select: false,
+      minlength: 60,
     },
 
     // future use

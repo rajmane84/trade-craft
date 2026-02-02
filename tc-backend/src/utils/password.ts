@@ -1,4 +1,3 @@
-// utils/password.js
 import bcrypt from "bcrypt";
 
 export const hashPassword = (password: string) =>

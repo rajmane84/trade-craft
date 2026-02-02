@@ -1,9 +1,10 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { IncomingMessage, Server } from "http";
-import { priceStore } from "..";
+import { BINANCE_WS } from "../constants";
 
-const BINANCE_WS = "wss://stream.binance.com:9443/ws/!ticker@arr";
 const subscriptions: Map<string, Set<WebSocket>> = new Map();
+
+export const priceStore = new Map<string, number>();
 
 type ActionType = "SUBSCRIBE" | "UNSUBSCRIBE";
 
@@ -42,7 +43,6 @@ export function setupUserWsServer(server: Server) {
         if (type === "UNSUBSCRIBE") {
           subscriptions.get(symbol)?.delete(ws);
 
-          // Optional: Remove the symbol key if no one is listening anymore
           if (subscriptions.get(symbol)?.size === 0) {
             subscriptions.delete(symbol);
           }
@@ -96,10 +96,10 @@ export function startBinanceTicker(priceStore: Map<any, any>) {
             updatedAt: Date.now(),
           };
 
-          // 1. Update the global price store (for REST API or internal use)
+          // Update the global price store (for REST API or internal use)
           priceStore.set(symbol, tickerUpdate);
 
-          // 2. BROADCAST: Check if any users are subscribed to THIS specific symbol
+          // BROADCAST: Check if any users are subscribed to THIS specific symbol
           const interestedClients = subscriptions.get(symbol);
 
           if (interestedClients && interestedClients.size > 0) {
@@ -117,17 +117,17 @@ export function startBinanceTicker(priceStore: Map<any, any>) {
           }
         });
       } catch (err) {
-        console.error("❌ Error parsing Binance data", err);
+        console.error("Error parsing Binance data", err);
       }
     });
 
     ws.on("close", () => {
-      console.warn("⚠️ Binance WS closed. Reconnecting in 5s...");
+      console.warn("Binance WS closed. Reconnecting in 5s...");
       setTimeout(connect, 5000);
     });
 
     ws.on("error", (err) => {
-      console.error("❌ Binance WS error", err);
+      console.error("Binance WS error", err);
     });
   };
 

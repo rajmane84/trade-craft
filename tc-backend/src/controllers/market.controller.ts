@@ -1,130 +1,83 @@
 import axios from "axios";
-import { priceStore } from "..";
+import { priceStore } from "../ws/index..js";
 import type { Request, Response } from "express";
 import { BINANCE_API } from "../constants";
-
-export interface SymbolInfo {
-  symbol: string;
-  baseAsset: string;
-  quoteAsset: string;
-  status: string;
-  [key: string]: any; // include optional fields
-}
-
-export interface Candle {
-  openTime: number;
-  open: string;
-  high: string;
-  low: string;
-  close: string;
-  volume: string;
-  closeTime: number;
-  quoteAssetVolume: string;
-  numberOfTrades: number;
-  takerBuyBaseAssetVolume: string;
-  takerBuyQuoteAssetVolume: string;
-  ignore: string;
-}
+import { asyncHandler } from "../utils/async-handler";
+import { sendResponse } from "../utils/send-response.js";
+import { SymbolParamSchema, CandleQuerySchema } from "../validators/market.schema";
 
 // GET /markets
-export const getMarkets = async (req: Request, res: Response) => {
-  try {
-    const response = await axios.get(`${BINANCE_API}/exchangeInfo`);
-    const symbols: SymbolInfo[] = response.data.symbols.map((s: any) => ({
-      symbol: s.symbol,
-      baseAsset: s.baseAsset,
-      quoteAsset: s.quoteAsset,
-      status: s.status,
-    }));
-    res.json({ message: "Markets fetched", data: symbols });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to fetch markets", error });
-  }
-};
+export const getMarkets = asyncHandler(async (req: Request, res: Response) => {
+  const response = await axios.get(`${BINANCE_API}/exchangeInfo`);
+  const symbols = response.data.symbols.map((s: any) => ({
+    symbol: s.symbol,
+    baseAsset: s.baseAsset,
+    quoteAsset: s.quoteAsset,
+    status: s.status,
+  }));
+  
+  return sendResponse(res, 200, "Markets fetched", symbols);
+});
 
 // GET /market/:symbol
-export const getMarketSymbol = async (
-  req: Request<{ symbol: string }>,
-  res: Response
-) => {
-  const { symbol } = req.params;
-  try {
-    const response = await axios.get(`${BINANCE_API}/exchangeInfo`);
-    const market: SymbolInfo | undefined = response.data.symbols.find(
-      (s: any) => s.symbol === symbol.toUpperCase()
-    );
-    if (!market)
-      return res.status(404).json({ message: "Symbol not found" });
+export const getMarketSymbol = asyncHandler(async (req: Request, res: Response) => {
+  // Validate Params
+  const { symbol } = SymbolParamSchema.parse(req.params);
 
-    res.json({ message: "Symbol fetched", data: market });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to fetch symbol info", error });
+  const response = await axios.get(`${BINANCE_API}/exchangeInfo`);
+  const market = response.data.symbols.find(
+    (s: any) => s.symbol === symbol
+  );
+  
+  if (!market) {
+    return sendResponse(res, 404, "Symbol not found", null, "NotFoundError");
   }
-};
 
-// GET /ticker/:symbol → live price from WS cache
-export const getTicker = (
-  req: Request<{ symbol: string }>,
-  res: Response
-) => {
-  const { symbol } = req.params;
-  const ticker = priceStore.get(symbol.toUpperCase());
-  if (ticker === undefined)
-    return res
-      .status(404)
-      .json({ message: "Ticker not found or not updated yet" });
+  return sendResponse(res, 200, "Symbol fetched", market);
+});
 
-  res.json({ message: "Ticker fetched", data: { symbol: symbol.toUpperCase(), price: ticker } });
-};
+// GET /ticker/:symbol
+export const getTicker = asyncHandler(async (req: Request, res: Response) => {
+  // Validate Params
+  const { symbol } = SymbolParamSchema.parse(req.params);
+  
+  const ticker = priceStore.get(symbol);
+  
+  if (ticker === undefined) {
+    return sendResponse(res, 404, "Ticker not found or not updated yet", null, "NotFoundError");
+  }
+
+  return sendResponse(res, 200, "Ticker fetched", { ticker });
+});
 
 // GET /candles/:symbol
-export const getCandles = async (
-  req: Request<
-    { symbol: string },
-    any,
-    any,
-    { interval?: string; limit?: string }
-  >,
-  res: Response
-) => {
-  const { symbol } = req.params;
-  let { interval = "1m", limit = "500" } = req.query;
+export const getCandles = asyncHandler(async (req: Request, res: Response) => {
+  // Validate both Params and Query
+  const { symbol } = SymbolParamSchema.parse(req.params);
+  const { interval, limit } = CandleQuerySchema.parse(req.query);
 
-  const allowedIntervals = ["1m", "5m", "1h", "1d"];
-  if (!allowedIntervals.includes(interval)) {
-    return res.status(400).json({
-      message: `Invalid interval. Allowed: ${allowedIntervals.join(", ")}`,
-    });
-  }
+  const response = await axios.get(`${BINANCE_API}/klines`, {
+    params: {
+      symbol,
+      interval,
+      limit,
+    },
+  });
 
-  const limitNum = Math.min(parseInt(limit, 10) || 500, 500);
+  const candles = response.data.map((c: any) => ({
+    openTime: c[0],
+    open: c[1],
+    high: c[2],
+    low: c[3],
+    close: c[4],
+    volume: c[5],
+    closeTime: c[6],
+    quoteAssetVolume: c[7],
+    numberOfTrades: c[8],
+    takerBuyBaseAssetVolume: c[9],
+    takerBuyQuoteAssetVolume: c[10],
+    ignore: c[11],
+  }));
 
-  try {
-    const response = await axios.get(`${BINANCE_API}/klines`, {
-      params: {
-        symbol: symbol.toUpperCase(),
-        interval,
-        limit: limitNum,
-      },
-    });
-
-    const candles: Candle[] = response.data.map((c: any) => ({
-      openTime: c[0],
-      open: c[1],
-      high: c[2],
-      low: c[3],
-      close: c[4],
-      volume: c[5],
-      closeTime: c[6],
-      quoteAssetVolume: c[7],
-      numberOfTrades: c[8],
-      takerBuyBaseAssetVolume: c[9],
-      takerBuyQuoteAssetVolume: c[10],
-      ignore: c[11],
-    }));
-
-    res.json({ message: "Candles fetched", data: candles });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to fetch candles", error });
-  }
-};
+  return sendResponse(res, 200, "Candles fetched", candles);
+});
