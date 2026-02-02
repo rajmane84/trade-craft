@@ -3,10 +3,17 @@ import dotenv from 'dotenv';
 import cors from 'cors';
 import { startBinanceTicker } from "./ws/binance-ticker";
 
+// route imports
+import authRouter from "./routes/auth.route";
+import { connectDB } from "./db/connectDB";
+
 dotenv.config();
 
 const app = express();
 const PORT = 5000 | Number(process.env.PORT!);
+
+const MONGO_URI = process.env.MONGO_URI!;
+connectDB(MONGO_URI)
 
 // Shared in-memory store
 const priceStore = new Map();
@@ -63,6 +70,8 @@ app.get("/stocks/:symbol", (req, res) => {
 
   res.json(data);
 });
+
+app.use("/api/v1/auth", authRouter);
 
 app.listen(PORT, () => {
     console.log(`Server started on PORT ${PORT}`);
