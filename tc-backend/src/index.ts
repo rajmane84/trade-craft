@@ -1,25 +1,27 @@
 import express from "express";
 import dotenv from 'dotenv';
 import cors from 'cors';
-import { startBinanceTicker } from "./ws/binance-ticker";
+import { startBinanceTicker, setupUserWsServer } from "./ws/binance-ticker";
+import http from "http";
 
 // route imports
-import authRouter from "./routes/auth.route";
+import authRouter from "./routes/auth.routes";
 import { connectDB } from "./db/connectDB";
+import marketRouter from "./routes/maket.routes";
 
 dotenv.config();
 
 const app = express();
-const PORT = 5000 | Number(process.env.PORT!);
+const PORT = Number(process.env.PORT!) || 5000;
 
 const MONGO_URI = process.env.MONGO_URI!;
-connectDB(MONGO_URI)
 
-// Shared in-memory store
-const priceStore = new Map();
+if (!MONGO_URI) {
+  console.error("❌ MONGO_URI is not defined");
+  process.exit(1);
+}
 
-// Start Binance WS
-startBinanceTicker(priceStore);
+export const priceStore = new Map<string, number>();
 
 let CORS_ORIGIN;
 if(process.env.NODE_ENV === "production"){
@@ -72,7 +74,39 @@ app.get("/stocks/:symbol", (req, res) => {
 });
 
 app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/market", marketRouter);
 
-app.listen(PORT, () => {
-    console.log(`Server started on PORT ${PORT}`);
-})
+async function startServer() {
+  try {
+    await connectDB(MONGO_URI);
+
+    const server = http.createServer(app);
+
+    // Start Binance WS (client)
+    startBinanceTicker(priceStore);
+
+    // Start User WS Server
+    setupUserWsServer(server);
+
+    server.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+
+    // shutting down the server gracefully
+    const shutdown = async () => {
+      console.log("\nShutting down...");
+      server.close(() => {
+        console.log("HTTP server closed");
+        process.exit(0);
+      });
+    };
+
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+  } catch (err) {
+    console.error("❌ Failed to start server:", err);
+    process.exit(1);
+  }
+}
+
+startServer();
