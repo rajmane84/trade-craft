@@ -11,6 +11,6 @@ const marketRouter = express.Router();
 marketRouter.get("/", getMarkets);
 marketRouter.get("/:symbol/ticker", getTicker);
 marketRouter.get("/:symbol/candles", getCandles);
-marketRouter.get("/:symbol", getMarketSymbol);
+marketRouter.get("/:symbol", getMarketSymbol);``
 
 export default marketRouter;

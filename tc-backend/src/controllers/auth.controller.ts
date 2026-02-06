@@ -6,9 +6,17 @@ import type { Request, Response } from "express";
 import { sendResponse } from "../utils/send-response.js";
 import { asyncHandler } from "../utils/async-handler.js";
 import { RegisterSchema, LoginSchema, Verify2FASchema } from "../validators/auth.schema";
+import { formatZodError } from "../utils/format-error.js";
 
 export const register = asyncHandler(async (req: Request, res: Response) => {
-  const { email, password } = RegisterSchema.parse(req.body);
+  const result = RegisterSchema.safeParse(req.body);
+
+  if(!result.success) {
+    const errors = formatZodError(result.error)
+    return sendResponse(res, 400, JSON.stringify(errors), null, "ValidationError")
+  }
+
+  const {email, password} = result.data;
 
   const existingUser = await User.findOne({ email });
   if (existingUser) {
@@ -22,7 +30,14 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const login = asyncHandler(async (req: Request, res: Response) => {
-  const { email, password } = LoginSchema.parse(req.body);
+  const result = LoginSchema.safeParse(req.body);
+
+  if(!result.success) {
+    const errors = formatZodError(result.error)
+    return sendResponse(res, 400, JSON.stringify(errors), null, "ValidationError")
+  }
+
+  const {email, password} = result.data;
 
   const user = await User.findOne({ email }).select("+passwordHash");
 

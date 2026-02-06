@@ -4,9 +4,12 @@ import type { Request, Response } from "express";
 import { BINANCE_API } from "../constants";
 import { asyncHandler } from "../utils/async-handler";
 import { sendResponse } from "../utils/send-response.js";
-import { SymbolParamSchema, CandleQuerySchema } from "../validators/market.schema";
+import {
+  SymbolParamSchema,
+  CandleQuerySchema,
+} from "../validators/market.schema";
+import { formatZodError } from "../utils/format-error.js";
 
-// GET /markets
 export const getMarkets = asyncHandler(async (req: Request, res: Response) => {
   const response = await axios.get(`${BINANCE_API}/exchangeInfo`);
   const symbols = response.data.symbols.map((s: any) => ({
@@ -15,46 +18,99 @@ export const getMarkets = asyncHandler(async (req: Request, res: Response) => {
     quoteAsset: s.quoteAsset,
     status: s.status,
   }));
-  
+
   return sendResponse(res, 200, "Markets fetched", symbols);
 });
 
-// GET /market/:symbol
-export const getMarketSymbol = asyncHandler(async (req: Request, res: Response) => {
-  // Validate Params
-  const { symbol } = SymbolParamSchema.parse(req.params);
+export const getMarketSymbol = asyncHandler(
+  async (req: Request, res: Response) => {
+    const result = SymbolParamSchema.safeParse(req.params);
 
-  const response = await axios.get(`${BINANCE_API}/exchangeInfo`);
-  const market = response.data.symbols.find(
-    (s: any) => s.symbol === symbol
-  );
-  
-  if (!market) {
-    return sendResponse(res, 404, "Symbol not found", null, "NotFoundError");
+    if (!result.success) {
+      const errors = formatZodError(result.error);
+      return sendResponse(
+        res,
+        400,
+        JSON.stringify(errors),
+        null,
+        "ValidationError",
+      );
+    }
+
+    const { symbol } = result.data;
+
+    const response = await axios.get(`${BINANCE_API}/exchangeInfo`);
+    const market = response.data.symbols.find((s: any) => s.symbol === symbol);
+
+    if (!market) {
+      return sendResponse(res, 404, "Symbol not found", null, "NotFoundError");
+    }
+
+    return sendResponse(res, 200, "Symbol fetched", market);
+  },
+);
+
+export const getTicker = asyncHandler(async (req: Request, res: Response) => {
+  const result = SymbolParamSchema.safeParse(req.params);
+
+  if (!result.success) {
+    const errors = formatZodError(result.error);
+    return sendResponse(
+      res,
+      400,
+      JSON.stringify(errors),
+      null,
+      "ValidationError",
+    );
   }
 
-  return sendResponse(res, 200, "Symbol fetched", market);
-});
+  const { symbol } = result.data;
 
-// GET /ticker/:symbol
-export const getTicker = asyncHandler(async (req: Request, res: Response) => {
-  // Validate Params
-  const { symbol } = SymbolParamSchema.parse(req.params);
-  
   const ticker = priceStore.get(symbol);
-  
+
   if (ticker === undefined) {
-    return sendResponse(res, 404, "Ticker not found or not updated yet", null, "NotFoundError");
+    return sendResponse(
+      res,
+      404,
+      "Ticker not found or not updated yet",
+      null,
+      "NotFoundError",
+    );
   }
 
   return sendResponse(res, 200, "Ticker fetched", { ticker });
 });
 
-// GET /candles/:symbol
 export const getCandles = asyncHandler(async (req: Request, res: Response) => {
-  // Validate both Params and Query
-  const { symbol } = SymbolParamSchema.parse(req.params);
-  const { interval, limit } = CandleQuerySchema.parse(req.query);
+  const result = SymbolParamSchema.safeParse(req.params);
+
+  if (!result.success) {
+    const errors = formatZodError(result.error);
+    return sendResponse(
+      res,
+      400,
+      JSON.stringify(errors),
+      null,
+      "ValidationError",
+    );
+  }
+
+  const { symbol } = result.data;
+
+  const parsedResult = CandleQuerySchema.safeParse(req.query);
+
+  if (!parsedResult.success) {
+    const errors = formatZodError(parsedResult.error);
+    return sendResponse(
+      res,
+      400,
+      JSON.stringify(errors),
+      null,
+      "ValidationError",
+    );
+  }
+
+  const { interval, limit } = parsedResult.data;
 
   const response = await axios.get(`${BINANCE_API}/klines`, {
     params: {
